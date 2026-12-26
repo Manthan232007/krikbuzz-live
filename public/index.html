@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krikbuzz Live</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--sky:#0d1b3d;--panel:#16285a;--line:#2b417d;--ink:#f6f8ff;--dim:#a9b8e0;--gold:#ffc83d;--red:#e0243f;--blue:#3aa0ff}
+*{box-sizing:border-box;margin:0}
+body{background:var(--sky);color:var(--ink);font:400 15px/1.45 Barlow,system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:12px;display:grid;gap:12px}
+@media(min-width:860px){main{grid-template-columns:1.5fr 1fr;align-items:start}header{grid-column:1/-1}}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h1,.big,#pop{font-family:'Barlow Condensed',sans-serif;font-weight:800}
+.big{font-size:56px;line-height:1}
+.dim{color:var(--dim)}
+.side{font:600 16px/1.3 'Barlow Condensed',sans-serif;text-align:right;margin-left:auto}
+.side b{font-size:20px;font-weight:800}
+#live{color:var(--red);font-weight:600}
+#stage{position:fixed;inset:0;z-index:-1;overflow:hidden;background:#081230}
+#window{height:44vh}
+header,section>.row,#tabs,.panel,#over{background:#0d1b3dcc;border-radius:12px;padding:8px 12px}
+#over:empty{display:none}
+canvas{display:block}
+#pop{position:fixed;inset:0;z-index:5;perspective:600px;display:grid;place-items:center;font-size:clamp(56px,14vw,110px);pointer-events:none;opacity:0;text-shadow:0 3px 0 #0009,0 8px 24px #000}
+#pop.go{animation:pop 1.6s .55s}
+@keyframes pop{0%{opacity:0;transform:rotateX(90deg) scale(.4)}20%{opacity:1;transform:rotateX(0) scale(1.15)}80%{opacity:1}100%{opacity:0;transform:translateZ(150px)}}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#over{align-items:center}#over b{margin-left:auto}
+.chip{min-width:34px;height:34px;border-radius:17px;background:var(--panel);display:grid;place-items:center;font-weight:600;padding:0 6px}
+.r4{background:var(--blue);color:#04122e}.r6{background:var(--gold);color:#201600}.rW{background:var(--red)}
+button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:var(--sky)}
+button:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input{flex:1;min-width:0}
+.panel{margin-top:10px;max-height:460px;overflow:auto}
+li{list-style:none;display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+ul{padding:0}form{display:flex;gap:8px;margin-top:8px}
+@media(prefers-reduced-motion:reduce){#pop.go{animation:fade 1.6s}@keyframes fade{0%,80%{opacity:1}}}
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+<div id="pop" aria-hidden="true"></div>
+<main>
+<header><h1>Krikbuzz Live</h1><span id="live">● Live demo</span></header>
+<section aria-label="Match">
+  <div class="row" aria-live="polite"><div><div class="dim">Mumbai Meteors batting</div><div class="big" id="score">0/0</div></div>
+  <div class="side"><div>Overs <b id="ov">0.0</b></div><div>Run rate <b id="rr">0.00</b></div><div id="bat" style="white-space:pre-line"></div></div></div>
+  <div class="chips" id="over" aria-label="This over"></div>
+  <div id="window"></div>
+</section>
+<section>
+  <nav class="chips" id="tabs"></nav>
+  <div class="panel" id="Balls"><ul id="feed"><li class="dim">Waiting for the first ball.</li></ul></div>
+  <div class="panel" id="Predict" hidden><p id="pq"></p><div class="chips" id="buckets"></div><p class="dim">10 points for the right bucket, 3 for the one next to it.</p></div>
+  <div class="panel" id="Leaders" hidden><ul id="board"></ul></div>
+  <div class="panel" id="Chat" hidden><ul id="msgs"><li class="dim">No messages yet. Start the chat.</li></ul><form id="cf"><input aria-label="Chat message" maxlength="200" placeholder="Say something" required><button>Send</button></form><p class="dim" id="cerr" role="alert"></p></div>
+  <div class="panel" id="Ask" hidden><ul id="ans"><li class="dim">Try “Who is the top scorer?”</li></ul><form id="af"><input aria-label="Question about the match" placeholder="Ask the match" required><button>Ask</button></form></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;if(c)e.className=c;return e};
+const add=(list,...kids)=>{const u=$(list);u.querySelector('li.dim')?.remove();const li=el('li','');li.append(...kids);u.prepend(li)};
+
+/* ---------- 3D ground ---------- */
+let play=()=>{};
+try{
+const box=$('#stage'),R=new THREE.WebGLRenderer({antialias:true}),S=new THREE.Scene(),C=new THREE.PerspectiveCamera(50,4/3,.1,200);
+R.setPixelRatio(Math.min(devicePixelRatio,2));box.prepend(R.domElement);
+S.background=new THREE.Color('#081230');S.add(new THREE.HemisphereLight(0xffffff,0x224422,1));
+const mesh=(g,c,x=0,y=0,z=0,p=S)=>{const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:c,side:2}));m.position.set(x,y,z);p.add(m);return m};
+for(let i=0;i<7;i++){const m=mesh(new THREE.RingGeometry(i*4,i*4+4,64),i%2?0x1f8a4c:0x249a56);m.rotation.x=-Math.PI/2}
+mesh(new THREE.BoxGeometry(3,.1,17),0xd2b275,0,.05);
+[-7,7].forEach(z=>mesh(new THREE.BoxGeometry(4,.02,.15),0xffffff,0,.12,z*.85));
+const rope=mesh(new THREE.TorusGeometry(27,.25,8,90),0xffffff,0,.3);rope.rotation.x=Math.PI/2;
+mesh(new THREE.CylinderGeometry(37,31,6,48,1,true),0x23356e,0,3);
+for(let i=0;i<500;i++){const a=Math.random()*6.28,d=Math.random(),r=31.5+d*5;mesh(new THREE.BoxGeometry(.4,.4,.4),[0xffc83d,0x3aa0ff,0xe0243f,0xffffff][i%4],Math.cos(a)*r,.6+d*5.4,Math.sin(a)*r)}
+[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([x,z])=>{mesh(new THREE.CylinderGeometry(.3,.3,16),0x8894bb,x*27,8,z*27);mesh(new THREE.BoxGeometry(4,2,.6),0xffffee,x*27,16,z*27).lookAt(0,0,0)});
+const player=(c,x,z)=>{const g=new THREE.Group();g.position.set(x,0,z);mesh(new THREE.CylinderGeometry(.35,.3,1.6,10),c,0,1,0,g);mesh(new THREE.SphereGeometry(.34,12,10),0xe8b48c,0,2.1,0,g);S.add(g);return g};
+const striker=player(0x3aa0ff,-.8,6),runner=player(0x3aa0ff,1.3,-6);player(0xe0243f,.6,-8.5);const keeper=player(0xe0243f,0,9.5),catcher=player(0xe0243f,10,-12);
+[[-15,-8],[14,-12],[-18,9],[17,8],[0,-21]].forEach(p=>player(0xe0243f,...p));
+const bat=mesh(new THREE.BoxGeometry(.2,1.4,.35),0xf0d9a0,.55,.9,0,striker);
+const stumps=[-7,7].map(z=>[-.3,0,.3].map(x=>mesh(new THREE.CylinderGeometry(.07,.07,1.4),0xffe9b0,x,.75,z)));
+const bails=[-.15,.15].map(x=>mesh(new THREE.BoxGeometry(.32,.08,.08),0xffc83d,x,1.5,7));
+const ball=mesh(new THREE.SphereGeometry(.35,16,12),0xff2a40,0,2,-7);
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(Array.from({length:900},(_,i)=>i%3==1?Math.random()*22+2:(Math.random()-.5)*60),3)),new THREE.PointsMaterial({color:0xfff3c4,size:.14,transparent:true,opacity:.7}));S.add(dust);
+let A=null;const look=new THREE.Vector3(),want=new THREE.Vector3();
+const reset=()=>{stumps[1].forEach((s,i)=>{s.position.set((i-1)*.3,.75,7);s.rotation.set(0,0,0)});bails.forEach((b,i)=>{b.position.set(i?.15:-.15,1.5,7);b.rotation.set(0,0,0)});striker.position.set(-.8,0,6);runner.position.set(1.3,0,-6);striker.rotation.set(0,0,0);rope.material.color.set(0xffffff);runner.rotation.set(0,0,0);keeper.position.set(0,0,9.5);catcher.position.set(10,0,-12)};
+const smash=f=>{if(f<=0)return;stumps[1].forEach((s,i)=>{s.position.set((i-1)*(.3+f*4),.75+Math.sin(f*3.7)*(i==1?3:1.5),7+f*5);s.rotation.set(f*9,0,f*(i-1)*8)});bails.forEach((b,i)=>{b.position.set((i?1:-1)*(.15+f*5),1.5+Math.sin(f*3.7)*5,7+f*3);b.rotation.set(f*20,f*15,0)})};
+const lerp=(a,b,u)=>a+(b-a)*Math.max(0,Math.min(u,1));
+play=k=>{reset();A={k,t:performance.now(),a:(Math.random()<.5?-1:1)*(.5+Math.random())}};
+const size=()=>{const w=box.clientWidth,h=box.clientHeight;R.setSize(w,h);C.aspect=w/h;C.fov=w<h?78:50;C.updateProjectionMatrix()};
+new ResizeObserver(size).observe(box);size();
+(function frame(now){
+ requestAnimationFrame(frame);want.set(0,0,-1);let shake=0;
+ if(A){const t=Math.min((now-A.t)/2400,1),d=Math.min(t/.22,1),q=Math.max(0,(t-.22)/.78),{k}=A,dx=Math.sin(A.a),dz=-Math.cos(A.a);
+  if(t<.22)ball.position.set(k=='Wd'?d*2.5:0,.4+Math.abs(Math.cos(d*2.3))*1.6,-7+d*(k=='W'||k=='St'?11:13));
+  bat.rotation.z=t>.17&&t<.5&&k!='W'?-2:0;
+  if(t>=.22){
+   if(k==4||k==6){const r=q*(k==6?34:27);ball.position.set(dx*r,k==6?1+Math.sin(q*2.7)*13:.4+Math.abs(Math.sin(q*14))*(1-q),6+(dz*r-6*q));want.copy(ball.position).multiplyScalar(.6);if(q>.75)rope.material.color.set(k==6?0xffc83d:0x3aa0ff)}
+   else if(k=='W'){ball.position.set(0,.8,4+Math.min(q*6,1)*3);if(q>.16){smash(q-.16);striker.rotation.x=-Math.min((q-.16)*2,.4);shake=(1-q)*.35;want.set(0,1,6)}}
+   else if(k=='C'){const u=Math.min(q/.65,1),px=dx*13,pz=-3+dz*9;ball.position.set(px*u,1+u*1.6+Math.sin(u*3.14)*11,6+(pz-6)*u);catcher.position.set(lerp(10,px,u*1.3),u==1?Math.abs(Math.sin((q-.65)*18))*(1-q)*3:0,lerp(-12,pz,u*1.3));want.copy(ball.position).multiplyScalar(.6)}
+   else if(k=='St'){want.set(0,1,6);striker.position.z=q<.45?lerp(6,3,q*4):lerp(3,4.8,(q-.45)*3);keeper.position.z=lerp(9.5,7.9,(q-.2)*5);ball.position.set(0,.9,q<.25?lerp(4,9,q*4):lerp(9,7.3,(q-.3)*8));smash(q-.45);if(q>.45)shake=(1-q)*.35}
+   else if(k=='RO'){const m=Math.min(q/.85,1),hop=m<1?Math.abs(Math.sin(m*28))*.25:0,fx=dx*13,fz=-2+dz*8;striker.position.set(-1.2,hop,6-11*m);runner.position.set(1,hop,-6+10.5*m);
+    if(q<.3)ball.position.set(lerp(0,fx,q/.3),.35,lerp(6,fz,q/.3));else{const u=(q-.35)/.3;ball.position.set(lerp(fx,0,u),.6+Math.sin(Math.max(0,Math.min(u,1))*3.14)*3,lerp(fz,7,u))}
+    smash(q-.65);if(q>.65){runner.rotation.x=Math.min((q-.65)*6,1.2);shake=(1-q)*.35;want.set(0,1,6)}}
+   else if(k=='Wd')ball.position.set(2.5,1,6+q*4);
+   else{const r=k==0?2:15,m=Math.min(q*2,1);ball.position.set(dx*r*m,.35,6+(dz*r-6)*m);
+    if(k>0){const s=Math.min(q*k,k),n=Math.floor(Math.min(s,k-.001)),f=s-n,z=n%2?-6+12*f:6-12*f,hop=Math.abs(Math.sin(f*25))*.25;striker.position.set(-1.2,hop,z);runner.position.set(1.3,hop,-z)}}
+  }}
+ const sway=still?0:Math.sin(now/6000)*5;if(!still)dust.rotation.y=now/20000;
+ C.position.set(sway+(Math.random()-.5)*shake,11+(Math.random()-.5)*shake,23);look.lerp(want,.07);C.lookAt(look);R.render(S,C);
+})(0);
+}catch(e){$('#stage').append(el('p','3D view is unavailable on this device. The score still updates.','dim'))}
+
+/* ---------- live feed from the server ---------- */
+const code={bowled:'W',caught:'C',stumped:'St',runout:'RO'},B=['0-5','6-10','11+'],bucket=r=>r<=5?0:r<=10?1:2;
+let st=null,last=0,pick=null,locked=null,pts=0,wait=1000;
+function onBall(b){
+ if(b.seq<=last)return;last=b.seq;st=b.state;
+ const k=b.wicket?code[b.wicket]:b.extra?'Wd':b.runs,w=b.wicket?'W':k;
+ if(st.over.length==1){locked=pick;pick=null;drawPick()}
+ play(k);const p=$('#pop');p.textContent={0:'Dot',1:'1 run',2:'2 runs',3:'3 runs',4:'Four!',6:'Six!',W:'Bowled!',C:'Caught!',St:'Stumped!',RO:'Run out!',Wd:'Wide'}[k];p.style.color={4:'var(--blue)',6:'var(--gold)',W:'var(--red)'}[w]||'var(--ink)';p.classList.remove('go');void p.offsetWidth;p.classList.add('go');
+ $('#score').textContent=`${st.runs}/${st.wickets}`;$('#ov').textContent=`${Math.floor(st.legal/6)}.${st.legal%6}`;$('#rr').textContent=st.legal?(st.runs*6/st.legal).toFixed(2):'0.00';
+ $('#bat').textContent=st.wickets<10?`Striker: ${st.striker.name} ${st.striker.runs}*\nNon-striker: ${st.nonStriker.name} ${st.nonStriker.runs}`:'All out';
+ $('#over').replaceChildren(...st.over.map(c=>el('span',c,'chip r'+c)),el('b',`${st.bowler.name}: ${st.bowler.runs} runs, ${st.bowler.wickets} wkts`));
+ add('#feed',el('span',w,'chip r'+w),el('span',`${b.over-1}.${b.ball} ${b.bowler} to ${b.batter}: ${b.text}`));
+ [...$('#feed').children].slice(60).forEach(x=>x.remove());
+ if(!b.extra&&st.legal%6==0&&locked!=null){const d=Math.abs(locked-bucket(st.overRuns));pts+=d==0?10:d==1?3:0;locked=null;drawBoard();drawPick()}
+}
+async function connect(){
+ try{const {matches}=await (await fetch('/api/matches')).json(),n=matches[0].lastSeq;if(!last||n<last)last=Math.max(0,n-30)}
+ catch{$('#live').textContent='Offline. Retrying…';return setTimeout(connect,2000)}
+ const ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
+ ws.onopen=()=>{wait=1000;$('#live').textContent='● Live demo'};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type=='ball')onBall(m)};
+ ws.onclose=()=>{$('#live').textContent='Reconnecting…';setTimeout(connect,wait+Math.random()*500);wait=Math.min(wait*2,10000)};
+}
+
+/* ---------- panels ---------- */
+function drawPick(){$('#pq').textContent=`Runs in the next over?${locked!=null?` This over is locked at ${B[locked]}.`:''}`;
+ $('#buckets').replaceChildren(...B.map((t,i)=>{const b=el('button',t);b.disabled=pick!=null;b.setAttribute('aria-pressed',pick===i);b.onclick=()=>{pick=i;drawPick()};return b}))}
+function drawBoard(){$('#board').replaceChildren(...[['You',pts],['Priya',23],['Sam',16],['Farhan',10]].sort((a,b)=>b[1]-a[1]).map(([n,p],i)=>{const li=el('li','');li.append(el('b',i+1),el('span',n),el('span',p+' pts','dim'));return li}))}
+['Balls','Predict','Leaders','Chat','Ask'].forEach((n,i)=>{const b=el('button',n);b.setAttribute('aria-pressed',!i);b.onclick=()=>{document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!=n);[...$('#tabs').children].forEach(c=>c.setAttribute('aria-pressed',c==b))};$('#tabs').append(b)});
+let sent=[];
+$('#cf').onsubmit=e=>{e.preventDefault();const now=Date.now();sent=sent.filter(t=>now-t<10000);
+ if(sent.length>=5)return $('#cerr').textContent='Too fast. You can send 5 messages every 10 seconds.';
+ sent.push(now);$('#cerr').textContent='';add('#msgs',el('b','You'),el('span',e.target[0].value));e.target.reset()};
+$('#af').onsubmit=e=>{e.preventDefault();const q=e.target[0].value;
+ const a=st&&/top scor/i.test(q)&&st.top?`${st.top.name} is the top scorer this innings with ${st.top.runs}.`:st&&/score/i.test(q)?`${st.runs}/${st.wickets}.`:'The match data cannot answer that yet.';
+ add('#ans',el('span',`${q} — ${a}`));e.target.reset()};
+drawPick();drawBoard();connect();
+</script>
+</body>
+</html>
