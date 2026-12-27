@@ -133,7 +133,8 @@ function onBall(b){
  $('#score').textContent=`${st.runs}/${st.wickets}`;$('#ov').textContent=`${Math.floor(st.legal/6)}.${st.legal%6}`;$('#rr').textContent=st.legal?(st.runs*6/st.legal).toFixed(2):'0.00';
  $('#bat').textContent=st.wickets<10?`Striker: ${st.striker.name} ${st.striker.runs}*\nNon-striker: ${st.nonStriker.name} ${st.nonStriker.runs}`:'All out';
  $('#over').replaceChildren(...st.over.map(c=>el('span',c,'chip r'+c)),el('b',`${st.bowler.name}: ${st.bowler.runs} runs, ${st.bowler.wickets} wkts`));
- add('#feed',el('span',w,'chip r'+w),el('span',`${b.over-1}.${b.ball} ${b.bowler} to ${b.batter}: ${b.text}`));
+ add('#feed',el('span',w,'chip r'+w),el('span',`${b.over-1}.${b.ball} ${b.bowler} to ${b.batter}: ${b.commentary||b.text}`));
+ const li=$('#feed').firstElementChild;li.dataset.seq=b.seq;li.dataset.head=`${b.over-1}.${b.ball} ${b.bowler} to ${b.batter}`;
  [...$('#feed').children].slice(60).forEach(x=>x.remove());
 }
 async function connect(){
@@ -141,7 +142,7 @@ async function connect(){
  catch{$('#live').textContent='Offline. Retrying…';return setTimeout(connect,2000)}
  const ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
  ws.onopen=()=>{wait=1000;$('#live').textContent='● Live demo';loadChat()};
- ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type=='ball')onBall(m);if(m.type=='chat')showChat(m.message);if(m.type=='leaderboard'){rows=m.leaderboard;drawBoard();loadMine()}};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type=='ball')onBall(m);if(m.type=='chat')showChat(m.message);if(m.type=='commentary'){const li=$(`#feed li[data-seq="${m.ballSeq}"]`);if(li)li.lastChild.textContent=`${li.dataset.head}: ${m.line}`}if(m.type=='leaderboard'){rows=m.leaderboard;drawBoard();loadMine()}};
  ws.onclose=()=>{$('#live').textContent='Reconnecting…';setTimeout(connect,wait+Math.random()*500);wait=Math.min(wait*2,10000)};
 }
 
@@ -164,9 +165,11 @@ $('#cf').onsubmit=async e=>{e.preventDefault();const f=e.target,input=f.querySel
  try{const r=await api('chat',{method:'POST',body:JSON.stringify({text:input.value})}),d=await r.json();
   if(r.ok){showChat(d.message);input.value=''}else $('#cerr').textContent=r.status==401?'Log out, then log in again.':d.error}
  catch{$('#cerr').textContent='Could not send. Try again.'}button.disabled=false};
-$('#af').onsubmit=e=>{e.preventDefault();const q=e.target[0].value;
- const a=st&&/top scor/i.test(q)&&st.top?`${st.top.name} is the top scorer this innings with ${st.top.runs}.`:st&&/score/i.test(q)?`${st.runs}/${st.wickets}.`:'The match data cannot answer that yet.';
- add('#ans',el('span',`${q} — ${a}`));e.target.reset()};
+$('#af').onsubmit=async e=>{e.preventDefault();const f=e.target,input=f.querySelector('input'),button=f.querySelector('button'),q=input.value;
+ button.disabled=true;let a;
+ try{const r=await api('ask',{method:'POST',body:JSON.stringify({question:q})}),d=await r.json();a=r.ok?d.answer:r.status==401?'Log out, then log in again.':d.error;if(r.ok)input.value=''}
+ catch{a='Could not reach the server.'}
+ add('#ans',el('span',`${q} — ${a}`));button.disabled=false};
 let session=null;try{session=JSON.parse(localStorage.getItem('session'))}catch{}
 const showUser=()=>{$('#acct').textContent=session?`Log out ${session.user.name}`:'Log in';loadMine()};
 $('#acct').onclick=()=>{if(session){session=null;try{localStorage.removeItem('session')}catch{}showUser()}else $('#lf').hidden=!$('#lf').hidden};

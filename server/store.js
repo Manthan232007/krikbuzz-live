@@ -3,7 +3,7 @@ module.exports = async function createStore(url = process.env.DATABASE_URL) {
   if (!url) {
     const users = new Map(), preds = [], chat = [];
     const points = d => d === 0 ? 10 : d === 1 ? 3 : 0;
-    return {recent: async () => [],
+    return {recent: async () => [], setCommentary: async () => {},
       userById: async id => [...users.values()].find(u => u.id === id),
       addChat: async ({userId, ...m}) => { const row = {id:(chat.at(-1)?.id ?? 0) + 1, ...m}; chat.push(row); if (chat.length > 50) chat.shift(); return row; },
       recentChat: async () => [...chat],
@@ -36,6 +36,7 @@ module.exports = async function createStore(url = process.env.DATABASE_URL) {
     score: async (innings, over, bucket) => (await db.query('UPDATE predictions SET points = CASE abs(bucket - $3::int) WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END WHERE innings=$1 AND over_no=$2 AND points IS NULL', [innings, over, bucket])).rowCount,
     mine: async id => rows('SELECT innings, over_no AS over, bucket, points FROM predictions WHERE user_id=$1 ORDER BY innings DESC, over_no DESC LIMIT 5', [id]),
     leaderboard: async () => (await rows('SELECT u.id AS "userId", u.name, SUM(p.points)::int AS points FROM predictions p JOIN users u ON u.id=p.user_id WHERE p.points IS NOT NULL GROUP BY u.id ORDER BY points DESC, u.id LIMIT 20', [])).map((r, i) => ({rank:i+1, ...r})),
+    setCommentary: async (seq, line) => { await db.query("UPDATE balls SET data = jsonb_set(data, '{commentary}', to_jsonb($2::text)) WHERE match_id='demo' AND seq=$1", [seq, line]); },
     userById: async id => (await rows('SELECT * FROM users WHERE id=$1', [id]))[0],
     addChat: async m => ({id:(await rows('INSERT INTO chat (user_id,name,text,ts) VALUES ($1,$2,$3,$4) RETURNING id', [m.userId, m.name, m.text, m.ts]))[0].id, name:m.name, text:m.text, ts:m.ts}),
     recentChat: async () => (await rows('SELECT id, name, text, ts::float8 AS ts FROM chat ORDER BY id DESC LIMIT 50', [])).reverse(),

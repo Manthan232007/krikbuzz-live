@@ -4,6 +4,8 @@ const {newInnings, apply, randomDelivery} = require('./engine');
 const createStore = require('./store');
 const setupAuth = require('./auth');
 const setupChat = require('./chat');
+const setupAsk = require('./ask');
+const createCommentator = require('./commentary');
 const setupPredictions = require('./predictions');
 const CACHE = Number(process.env.CACHE_BALLS) || 2000;   // recent balls kept in memory
 
@@ -26,6 +28,8 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
   const broadcast = data => { const msg = JSON.stringify(data);
     for (const ws of wss.clients) if (ws.ready && ws.readyState === 1) ws.send(msg); };
   setupChat(app, {store, requireAuth, broadcast});
+  setupAsk(app, {requireAuth, balls:() => balls});
+  const commentator = createCommentator({store, broadcast, watched:() => wss.clients.size > 0});
   app.get('/api/health', (req, res) => res.json({status:'ok'}));
   app.get('/api/matches', (req, res) => res.json({matches:[{id:'demo', name:'Krikbuzz demo match', status:'live', nextOver:setupPredictions.nextOver(balls.at(-1)),
     lastSeq: balls.at(-1)?.seq ?? 0, state: balls.at(-1)?.state ?? null}]}));
@@ -76,7 +80,7 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
       const next = apply(match, delivery);
       const ball = {type:'ball', matchId:'demo', seq:(balls.at(-1)?.seq ?? 0) + 1, ts:Date.now(), ...next.event, delivery};
       await store.save(ball);          // store first, then publish
-      match = next.match; publish(ball);
+      match = next.match; publish(ball); commentator.push(ball);
       try {
         if (await score(ball)) {
           const msg = JSON.stringify({type:'leaderboard', leaderboard:await store.leaderboard()});
@@ -108,7 +112,7 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
   }), 30000);
 
   await new Promise(r => server.listen(port, r));
-  return {port: server.address().port, close: () => { clearInterval(timer); clearInterval(beat); wss.clients.forEach(w => w.terminate()); server.close(); }};
+  return {port: server.address().port, close: () => { commentator.stop(); clearInterval(timer); clearInterval(beat); wss.clients.forEach(w => w.terminate()); server.close(); }};
 }
 module.exports = {start};
 if (require.main === module) start().then(s => console.log(`http://localhost:${s.port}`));
