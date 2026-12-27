@@ -45,6 +45,10 @@ small instance long before 100,000. At about 700 bytes a ball every 2.5 s, fan-o
 predictions each over and the leaderboard query. Fixes: several socket servers behind a load balancer with
 Redis pub/sub, one separate simulator, smaller messages, running leaderboard totals and chat slow mode.
 
+## Voice
+"Ask the match" accepts spoken questions where the browser supports speech recognition (for example Chrome).
+The answer is read aloud. The browser may send the audio to its own speech service.
+
 ## Known limits
 - One instance. Rate limits are kept in memory.
 - AI commentary is written only while someone is watching; otherwise the built-in line stays.
