@@ -106,6 +106,9 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
     ball ? res.json({ball}) : res.status(503).json({error:'Try again'});
   });
 
+  // Always answer in JSON, including malformed request bodies.
+  app.use((err, req, res, next) => res.status(err.status || 500).json({error: err.status ? 'Bad request' : 'Server error'}));
+
   const beat = setInterval(() => wss.clients.forEach(ws => {
     if (!ws.alive) return ws.terminate();
     ws.alive = false; ws.ping();
