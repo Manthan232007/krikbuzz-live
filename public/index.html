@@ -140,8 +140,8 @@ async function connect(){
  try{const {matches}=await (await fetch('/api/matches')).json(),n=matches[0].lastSeq;if(!last||n<last)last=Math.max(0,n-30)}
  catch{$('#live').textContent='Offline. Retrying…';return setTimeout(connect,2000)}
  const ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
- ws.onopen=()=>{wait=1000;$('#live').textContent='● Live demo'};
- ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type=='ball')onBall(m);if(m.type=='leaderboard'){rows=m.leaderboard;drawBoard();loadMine()}};
+ ws.onopen=()=>{wait=1000;$('#live').textContent='● Live demo';loadChat()};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type=='ball')onBall(m);if(m.type=='chat')showChat(m.message);if(m.type=='leaderboard'){rows=m.leaderboard;drawBoard();loadMine()}};
  ws.onclose=()=>{$('#live').textContent='Reconnecting…';setTimeout(connect,wait+Math.random()*500);wait=Math.min(wait*2,10000)};
 }
 
@@ -156,10 +156,14 @@ function drawPick(msg=''){const p=next&&mine.find(x=>x.innings==next.innings&&x.
 async function loadMine(){mine=[];if(session)try{const r=await api('predictions/mine');if(r.ok)mine=(await r.json()).predictions}catch{}drawPick()}
 function drawBoard(){$('#board').replaceChildren(...(rows.length?rows.map(r=>{const li=el('li','');li.append(el('b',r.rank),el('span',r.name),el('span',r.points+' pts','dim'));return li}):[el('li','No scores yet.','dim')]))}
 ['Balls','Predict','Leaders','Chat','Ask'].forEach((n,i)=>{const b=el('button',n);b.setAttribute('aria-pressed',!i);b.onclick=()=>{document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!=n);[...$('#tabs').children].forEach(c=>c.setAttribute('aria-pressed',c==b))};$('#tabs').append(b)});
-let sent=[];
-$('#cf').onsubmit=e=>{e.preventDefault();const now=Date.now();sent=sent.filter(t=>now-t<10000);
- if(sent.length>=5)return $('#cerr').textContent='Too fast. You can send 5 messages every 10 seconds.';
- sent.push(now);$('#cerr').textContent='';add('#msgs',el('b','You'),el('span',e.target[0].value));e.target.reset()};
+const seen=new Set();
+function showChat(m){if(seen.has(m.id))return;seen.add(m.id);add('#msgs',el('b',m.name),el('span',m.text));[...$('#msgs').children].slice(100).forEach(x=>x.remove())}
+async function loadChat(){try{(await (await api('chat')).json()).messages.forEach(showChat)}catch{}}
+$('#cf').onsubmit=async e=>{e.preventDefault();const f=e.target,input=f.querySelector('input'),button=f.querySelector('button');
+ button.disabled=true;$('#cerr').textContent='';
+ try{const r=await api('chat',{method:'POST',body:JSON.stringify({text:input.value})}),d=await r.json();
+  if(r.ok){showChat(d.message);input.value=''}else $('#cerr').textContent=r.status==401?'Log out, then log in again.':d.error}
+ catch{$('#cerr').textContent='Could not send. Try again.'}button.disabled=false};
 $('#af').onsubmit=e=>{e.preventDefault();const q=e.target[0].value;
  const a=st&&/top scor/i.test(q)&&st.top?`${st.top.name} is the top scorer this innings with ${st.top.runs}.`:st&&/score/i.test(q)?`${st.runs}/${st.wickets}.`:'The match data cannot answer that yet.';
  add('#ans',el('span',`${q} — ${a}`));e.target.reset()};

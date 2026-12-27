@@ -3,6 +3,7 @@ const express = require('express'), {WebSocketServer} = require('ws');
 const {newInnings, apply, randomDelivery} = require('./engine');
 const createStore = require('./store');
 const setupAuth = require('./auth');
+const setupChat = require('./chat');
 const setupPredictions = require('./predictions');
 const CACHE = Number(process.env.CACHE_BALLS) || 2000;   // recent balls kept in memory
 
@@ -22,6 +23,9 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
   const {requireAuth, requireAdmin} = await setupAuth(app, store);
   const score = setupPredictions(app, {store, requireAuth, latest:() => balls.at(-1)});
   for (const b of balls.slice(-50)) await score(b);   // finish any scoring cut off by a restart
+  const broadcast = data => { const msg = JSON.stringify(data);
+    for (const ws of wss.clients) if (ws.ready && ws.readyState === 1) ws.send(msg); };
+  setupChat(app, {store, requireAuth, broadcast});
   app.get('/api/health', (req, res) => res.json({status:'ok'}));
   app.get('/api/matches', (req, res) => res.json({matches:[{id:'demo', name:'Krikbuzz demo match', status:'live', nextOver:setupPredictions.nextOver(balls.at(-1)),
     lastSeq: balls.at(-1)?.seq ?? 0, state: balls.at(-1)?.state ?? null}]}));
