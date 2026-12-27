@@ -1,4 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
+delete process.env.DATABASE_URL;   // tests never touch a real database
 const WebSocket = require('ws');
 const {start} = require('../server');
 const {newInnings, apply} = require('../server/engine');
