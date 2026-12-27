@@ -5,7 +5,7 @@ const url = base.replace(/^http/, 'ws') + '/ws?matchId=demo';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const connect = (query, onBall) => new Promise((res, rej) => {
   const ws = new WebSocket(url + query);
-  ws.on('message', m => onBall(JSON.parse(m).seq));
+  ws.on('message', m => { const d = JSON.parse(m); if (d.type === 'ball') onBall(d.seq); });
   ws.on('open', () => res(ws)).on('error', rej);
 });
 (async () => {

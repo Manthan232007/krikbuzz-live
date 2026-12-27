@@ -3,6 +3,7 @@ const express = require('express'), {WebSocketServer} = require('ws');
 const {newInnings, apply, randomDelivery} = require('./engine');
 const createStore = require('./store');
 const setupAuth = require('./auth');
+const setupPredictions = require('./predictions');
 const CACHE = Number(process.env.CACHE_BALLS) || 2000;   // recent balls kept in memory
 
 async function start({port = process.env.PORT || 3000, tick = Number(process.env.TICK_MS) || 2500} = {}) {
@@ -19,8 +20,10 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
   app.use(express.json({limit:'10kb'}));
   app.use(express.static(path.join(__dirname, '../public')));
   const {requireAuth, requireAdmin} = await setupAuth(app, store);
+  const score = setupPredictions(app, {store, requireAuth, latest:() => balls.at(-1)});
+  for (const b of balls.slice(-50)) await score(b);   // finish any scoring cut off by a restart
   app.get('/api/health', (req, res) => res.json({status:'ok'}));
-  app.get('/api/matches', (req, res) => res.json({matches:[{id:'demo', name:'Krikbuzz demo match', status:'live',
+  app.get('/api/matches', (req, res) => res.json({matches:[{id:'demo', name:'Krikbuzz demo match', status:'live', nextOver:setupPredictions.nextOver(balls.at(-1)),
     lastSeq: balls.at(-1)?.seq ?? 0, state: balls.at(-1)?.state ?? null}]}));
   app.get('/api/matches/:id/balls', async (req, res) => {
     if (req.params.id !== 'demo') return res.status(404).json({error:'Match not found'});
@@ -70,6 +73,12 @@ async function start({port = process.env.PORT || 3000, tick = Number(process.env
       const ball = {type:'ball', matchId:'demo', seq:(balls.at(-1)?.seq ?? 0) + 1, ts:Date.now(), ...next.event, delivery};
       await store.save(ball);          // store first, then publish
       match = next.match; publish(ball);
+      try {
+        if (await score(ball)) {
+          const msg = JSON.stringify({type:'leaderboard', leaderboard:await store.leaderboard()});
+          for (const ws of wss.clients) if (ws.ready && ws.readyState === 1) ws.send(msg);
+        }
+      } catch (e) { console.error('scoring failed:', e.message); }
       return ball;
     } catch (e) {
       if (e.code !== '23505') console.error('ball not saved:', e.message);
